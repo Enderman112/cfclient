@@ -14,7 +14,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.7.0'
+          version: '6.11.1'
           modules: 'qtcharts'
 
       - name: Build
@@ -48,7 +48,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.7.0'
+          version: '6.11.1'
           modules: 'qtcharts'
 
       - name: Build
@@ -82,7 +82,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.7.0'
+          version: '6.11.1'
           modules: 'qtcharts'
 
       - name: Build
