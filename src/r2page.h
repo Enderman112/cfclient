@@ -19,6 +19,7 @@ public:
     void setLoggedIn(bool loggedIn);
     void setAccount(const QString &accountId, const QString &accountName);
     void activate();
+    void refreshCharts();
 
 private slots:
     void onBucketChanged();

@@ -172,6 +172,11 @@ void R2Page::activate()
     }
 }
 
+void R2Page::refreshCharts()
+{
+    loadMetrics();
+}
+
 QString R2Page::currentBucket() const
 {
     auto *item = m_bucketList->currentItem();
@@ -253,7 +258,7 @@ void R2Page::loadMetrics()
         "{ viewer { accounts(filter: { accountTag: \"%1\" }) {"
         " r2OperationsAdaptiveGroups(limit: 5000,"
         " filter: { datetime_geq: \"%2\", datetime_lt: \"%3\", bucketName: \"%4\" }) {"
-        " dimensions { datetime }"
+        " dimensions { datetime actionType }"
         " sum { requests } } } } }")
         .arg(m_accountId, startIso, endIso, m_currentBucket);
     m_metricsChartLabel->setText("正在加载操作量...");
@@ -268,17 +273,26 @@ void R2Page::loadMetrics()
             return;
         }
         const QJsonArray groups = accs.first().toObject().value("r2OperationsAdaptiveGroups").toArray();
-        QMap<QDate, double> byDay;
+        QMap<QDate, QPair<double, double>> byDay;
         for (const QJsonValue &g : groups) {
-            const QString dt = g.toObject().value("dimensions").toObject().value("datetime").toString();
-            const QDateTime t = QDateTime::fromString(dt, Qt::ISODate);
-            byDay[t.date()] += g.toObject().value("sum").toObject().value("requests").toDouble();
+            const QJsonObject go = g.toObject();
+            const QJsonObject dims = go.value("dimensions").toObject();
+            const QDateTime t = QDateTime::fromString(dims.value("datetime").toString(), Qt::ISODate);
+            const QString action = dims.value("actionType").toString();
+            const double req = go.value("sum").toObject().value("requests").toDouble();
+            const bool isRead = action.startsWith("Get") || action.startsWith("Head") || action.startsWith("List");
+            auto &slot = byDay[t.date()];
+            if (isRead)
+                slot.first += req;
+            else
+                slot.second += req;
         }
         QVector<qint64> times;
-        QVector<double> vals;
+        QVector<double> reads, writes;
         for (auto it = byDay.constBegin(); it != byDay.constEnd(); ++it) {
             times.append(QDateTime(it.key(), QTime(0, 0)).toMSecsSinceEpoch());
-            vals.append(it.value());
+            reads.append(it.value().first);
+            writes.append(it.value().second);
         }
         if (times.isEmpty()) {
             m_metricsChartLabel->setText("近 14 天没有操作数据");
@@ -286,7 +300,9 @@ void R2Page::loadMetrics()
         }
         m_metricsChartLabel->clear();
         auto *old = m_metricsChartView->chart();
-        m_metricsChartView->setChart(makeLineChart("近 14 天操作量 (请求数)", times, {"请求数"}, {vals}));
+        m_metricsChartView->setChart(makeLineChart("近 14 天操作量 (读 / 写)", times,
+                                                   {"读取", "写入"}, {reads, writes},
+                                                   "日期", "请求次数", "MM-dd"));
         if (old)
             old->deleteLater();
     });

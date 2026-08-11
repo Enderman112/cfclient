@@ -5,6 +5,7 @@
 #include <QToolTip>
 #include <QMouseEvent>
 #include <cmath>
+#include "theme.h"
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -78,7 +79,12 @@ void MeshMapWidget::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing);
 
     const QRect r = rect();
-    p.fillRect(r, QColor(0xf6, 0xf8, 0xfa));
+    const bool dark = Theme::isDark();
+    const QColor bg = dark ? QColor(0x17, 0x19, 0x1c) : QColor(0xf5, 0xf6, 0xf8);
+    const QColor lineColor = dark ? QColor(0x2c, 0x30, 0x36) : QColor(0xd0, 0xd7, 0xde);
+    const QColor textColor = dark ? QColor(0xd7, 0xda, 0xe0) : QColor(0x24, 0x29, 0x2f);
+    const QColor faintColor = dark ? QColor(0x8b, 0x94, 0x9e) : QColor(0x57, 0x60, 0x69);
+    p.fillRect(r, bg);
     m_hoverRects.clear();
 
     struct Item {
@@ -110,7 +116,7 @@ void MeshMapWidget::paintEvent(QPaintEvent *)
         const double angle = -kPi / 2 + 2 * kPi * i / total;
         const QPointF pos(center.x() + radius * std::cos(angle),
                           center.y() + radius * std::sin(angle));
-        p.setPen(QPen(QColor(0xd0, 0xd7, 0xde), 2));
+        p.setPen(QPen(lineColor, 2));
         p.drawLine(center, pos);
     }
 
@@ -147,7 +153,7 @@ void MeshMapWidget::paintEvent(QPaintEvent *)
             label = m_devices[i - m_nodes.size()].name;
         if (label.size() > 10)
             label = label.left(9) + "…";
-        p.setPen(QColor(0x24, 0x29, 0x2f));
+        p.setPen(textColor);
         f = p.font();
         f.setBold(false);
         f.setPixelSize(9);
@@ -155,7 +161,7 @@ void MeshMapWidget::paintEvent(QPaintEvent *)
         drawCentered(p, QPointF(pos.x(), pos.y() + items[i].radius + 12), label);
     }
 
-    p.setPen(QColor(0x57, 0x60, 0x69));
+    p.setPen(faintColor);
     if (total == 0) {
         QFont nf = p.font();
         nf.setPixelSize(12);
@@ -176,7 +182,7 @@ void MeshMapWidget::paintEvent(QPaintEvent *)
         p.setPen(Qt::NoPen);
         p.setBrush(item.second);
         p.drawRect(QRect(lx, ly - sw, sw, sw));
-        p.setPen(QColor(0x57, 0x60, 0x69));
+        p.setPen(faintColor);
         p.drawText(QPoint(lx + sw + 4, ly), item.first);
         lx += sw + 4 + p.fontMetrics().horizontalAdvance(item.first) + 12;
     }

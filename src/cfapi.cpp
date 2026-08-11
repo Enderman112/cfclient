@@ -458,3 +458,70 @@ void CFApi::deleteAccessUser(const QString &accountId, const QString &userId, Ca
 {
     request("DELETE", "/accounts/" + accountId + "/access/users/" + userId, {}, cb);
 }
+
+void CFApi::listWorkers(const QString &accountId, Callback cb)
+{
+    request("GET", "/accounts/" + accountId + "/workers/scripts", {}, cb);
+}
+
+void CFApi::deleteWorker(const QString &accountId, const QString &name, Callback cb)
+{
+    request("DELETE", "/accounts/" + accountId + "/workers/scripts/" + encodePath(name), {}, cb);
+}
+
+void CFApi::listPagesProjects(const QString &accountId, Callback cb)
+{
+    request("GET", "/accounts/" + accountId + "/pages/projects", {}, cb);
+}
+
+void CFApi::deletePagesProject(const QString &accountId, const QString &name, Callback cb)
+{
+    request("DELETE", "/accounts/" + accountId + "/pages/projects/" + encodePath(name), {}, cb);
+}
+
+void CFApi::getEmailRouting(const QString &zoneId, Callback cb)
+{
+    request("GET", "/zones/" + zoneId + "/email/routing", {}, cb);
+}
+
+void CFApi::enableEmailRouting(const QString &zoneId, Callback cb)
+{
+    request("POST", "/zones/" + zoneId + "/email/routing/enable", {}, cb);
+}
+
+void CFApi::disableEmailRouting(const QString &zoneId, Callback cb)
+{
+    request("POST", "/zones/" + zoneId + "/email/routing/disable", {}, cb);
+}
+
+void CFApi::listEmailRoutingRules(const QString &zoneId, Callback cb)
+{
+    request("GET", "/zones/" + zoneId + "/email/routing/rules", {}, cb);
+}
+
+void CFApi::createEmailRoutingRule(const QString &zoneId, const QJsonObject &rule, Callback cb)
+{
+    request("POST", "/zones/" + zoneId + "/email/routing/rules", rule, cb);
+}
+
+void CFApi::deleteEmailRoutingRule(const QString &zoneId, const QString &ruleId, Callback cb)
+{
+    request("DELETE", "/zones/" + zoneId + "/email/routing/rules/" + ruleId, {}, cb);
+}
+
+void CFApi::listEmailRoutingAddresses(const QString &accountId, Callback cb)
+{
+    request("GET", "/accounts/" + accountId + "/email/routing/addresses", {}, cb);
+}
+
+void CFApi::createEmailRoutingAddress(const QString &accountId, const QString &email, Callback cb)
+{
+    QJsonObject body;
+    body.insert("email", email);
+    request("POST", "/accounts/" + accountId + "/email/routing/addresses", body, cb);
+}
+
+void CFApi::deleteEmailRoutingAddress(const QString &accountId, const QString &addressId, Callback cb)
+{
+    request("DELETE", "/accounts/" + accountId + "/email/routing/addresses/" + addressId, {}, cb);
+}

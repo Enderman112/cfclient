@@ -39,6 +39,7 @@ LoginDialog::LoginDialog(CFApi *api, QWidget *parent)
     layout->addWidget(m_statusLabel);
 
     m_loginBtn = new QPushButton("验证并登录", this);
+    m_loginBtn->setObjectName("Primary");
     m_loginBtn->setDefault(true);
     auto *btnGetToken = new QPushButton("获取 API Token", this);
     btnGetToken->setToolTip("打开 Cloudflare 控制台的 API 令牌页面");

@@ -22,6 +22,7 @@ public:
 
     void setLoggedIn(bool loggedIn);
     void activate();
+    void refreshCharts();
 
 private slots:
     void onZoneChanged();
@@ -37,6 +38,8 @@ private slots:
     void onAddDns();
     void onEditDns();
     void onDeleteDns();
+    void onExportDns();
+    void onImportDns();
     void onAttackToggled(bool on);
     void onDevModeToggled(bool on);
     void onRefreshSettings();
@@ -45,6 +48,8 @@ private:
     void loadZones();
     void loadZoneSettings(const QString &zoneId);
     void loadAnalytics();
+    void applyDnsFilter();
+    void buildPie();
     void applySetting(const QString &settingId, const QJsonValue &value);
     void showError(const QString &msg);
 
@@ -63,11 +68,18 @@ private:
     QPushButton *m_pauseBtn;
     QLabel *m_zoneChartLabel;
     QChartView *m_zoneChartView;
+    QChartView *m_pieChartView;
     QComboBox *m_metricCombo;
     QComboBox *m_rangeCombo;
+    QComboBox *m_pieCombo;
+    QVector<QPair<QString, double>> m_statusPie;
+    QVector<QPair<QString, double>> m_countryPie;
     QLineEdit *m_purgeUrls;
     QLineEdit *m_purgePrefixes;
     QLineEdit *m_purgeHosts;
+    QLineEdit *m_dnsSearch;
+    QComboBox *m_dnsTypeFilter;
+    QVector<QJsonObject> m_dnsRecords;
     QTableWidget *m_dnsTable;
     QCheckBox *m_attackToggle;
     QCheckBox *m_devToggle;

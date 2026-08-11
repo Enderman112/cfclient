@@ -22,8 +22,13 @@
 #include <QRegularExpression>
 #include <QDateTime>
 #include <QDate>
+#include <QFileDialog>
+#include <QFile>
+#include <QTextStream>
 #include <QtCharts/QChartView>
 #include <QAction>
+#include <memory>
+#include <algorithm>
 
 DomainPage::DomainPage(CFApi *api, QWidget *parent)
     : QWidget(parent)
@@ -80,13 +85,18 @@ DomainPage::DomainPage(CFApi *api, QWidget *parent)
     auto *chartToolbar = new QHBoxLayout;
     chartToolbar->addWidget(new QLabel("指标:", chartBox));
     m_metricCombo = new QComboBox(chartBox);
-    m_metricCombo->addItems({"唯一访问者", "请求总数", "已缓存百分比", "已提供数据总计", "已缓存数据"});
+    m_metricCombo->addItems({"唯一访问者", "请求总数", "已缓存百分比", "已提供数据总计", "已缓存数据", "威胁拦截数"});
     chartToolbar->addWidget(m_metricCombo);
     chartToolbar->addSpacing(8);
     chartToolbar->addWidget(new QLabel("时间范围:", chartBox));
     m_rangeCombo = new QComboBox(chartBox);
     m_rangeCombo->addItems({"24 小时", "7 天", "30 天"});
     chartToolbar->addWidget(m_rangeCombo);
+    chartToolbar->addSpacing(8);
+    chartToolbar->addWidget(new QLabel("饼图:", chartBox));
+    m_pieCombo = new QComboBox(chartBox);
+    m_pieCombo->addItems({"状态码", "国家"});
+    chartToolbar->addWidget(m_pieCombo);
     chartToolbar->addStretch();
     auto *chartRefresh = new QPushButton("刷新流量", chartBox);
     connect(chartRefresh, &QPushButton::clicked, this, &DomainPage::loadAnalytics);
@@ -94,12 +104,18 @@ DomainPage::DomainPage(CFApi *api, QWidget *parent)
     chartLayout->addLayout(chartToolbar);
     m_zoneChartLabel = new QLabel("选择域名后显示流量数据", chartBox);
     m_zoneChartLabel->setWordWrap(true);
+    auto *chartSplit = new QSplitter(Qt::Horizontal, chartBox);
     m_zoneChartView = new QChartView(chartBox);
     m_zoneChartView->setRenderHint(QPainter::Antialiasing);
+    m_pieChartView = new QChartView(chartBox);
+    m_pieChartView->setRenderHint(QPainter::Antialiasing);
+    chartSplit->addWidget(m_zoneChartView);
+    chartSplit->addWidget(m_pieChartView);
     chartLayout->addWidget(m_zoneChartLabel);
-    chartLayout->addWidget(m_zoneChartView, 1);
+    chartLayout->addWidget(chartSplit, 1);
     connect(m_metricCombo, &QComboBox::currentIndexChanged, this, [this](int) { loadAnalytics(); });
     connect(m_rangeCombo, &QComboBox::currentIndexChanged, this, [this](int) { loadAnalytics(); });
+    connect(m_pieCombo, &QComboBox::currentIndexChanged, this, [this](int) { buildPie(); });
     ovLayout->addWidget(chartBox, 1);
     m_tabs->addTab(overviewPage, "概览");
 
@@ -116,6 +132,28 @@ DomainPage::DomainPage(CFApi *api, QWidget *parent)
     dnsBtns->addWidget(btnDel);
     dnsBtns->addStretch();
     dnsLayout->addLayout(dnsBtns);
+
+    auto *filterRow = new QHBoxLayout;
+    filterRow->addWidget(new QLabel("搜索:", dnsPage));
+    m_dnsSearch = new QLineEdit(dnsPage);
+    m_dnsSearch->setPlaceholderText("按名称 / 内容搜索");
+    filterRow->addWidget(m_dnsSearch, 1);
+    filterRow->addWidget(new QLabel("类型:", dnsPage));
+    m_dnsTypeFilter = new QComboBox(dnsPage);
+    m_dnsTypeFilter->addItem("全部");
+    for (const QString &t : {"A", "AAAA", "CNAME", "MX", "TXT", "NS", "CAA", "PTR", "HTTPS"})
+        m_dnsTypeFilter->addItem(t);
+    filterRow->addWidget(m_dnsTypeFilter);
+    auto *btnExport = new QPushButton("导出", dnsPage);
+    auto *btnImport = new QPushButton("导入", dnsPage);
+    filterRow->addWidget(btnExport);
+    filterRow->addWidget(btnImport);
+    dnsLayout->insertLayout(1, filterRow);
+    connect(m_dnsSearch, &QLineEdit::textChanged, this, [this](const QString &) { applyDnsFilter(); });
+    connect(m_dnsTypeFilter, &QComboBox::currentIndexChanged, this, [this](int) { applyDnsFilter(); });
+    connect(btnExport, &QPushButton::clicked, this, &DomainPage::onExportDns);
+    connect(btnImport, &QPushButton::clicked, this, &DomainPage::onImportDns);
+
     m_dnsTable = new QTableWidget(0, 6, dnsPage);
     m_dnsTable->setHorizontalHeaderLabels({"类型", "名称", "内容", "TTL", "代理", "修改时间"});
     m_dnsTable->horizontalHeader()->setStretchLastSection(true);
@@ -298,6 +336,10 @@ void DomainPage::setLoggedIn(bool loggedIn)
         if (auto *old = m_zoneChartView->chart())
             old->deleteLater();
         m_zoneChartView->setChart(new QChart);
+        if (auto *old = m_pieChartView->chart())
+            old->deleteLater();
+        m_pieChartView->setChart(new QChart);
+        m_dnsRecords.clear();
         m_attackNote->setText("-");
         m_devNote->setText("-");
     }
@@ -309,6 +351,11 @@ void DomainPage::activate()
         m_loaded = true;
         loadZones();
     }
+}
+
+void DomainPage::refreshCharts()
+{
+    loadAnalytics();
 }
 
 void DomainPage::loadZones()
@@ -360,7 +407,9 @@ void DomainPage::loadAnalytics()
             " filter: { datetime_geq: \"%2\", datetime_lt: \"%3\" },"
             " orderBy: [datetime_ASC]) {"
             " dimensions { datetime }"
-            " sum { requests cachedRequests bytes cachedBytes pageViews threats }"
+            " sum { requests cachedRequests bytes cachedBytes pageViews threats"
+            " responseStatusMap { requests edgeResponseStatus }"
+            " countryMap { requests clientCountryName } }"
             " uniq { uniques } } } } }")
             .arg(m_currentZoneId, start.toString(Qt::ISODateWithMs), now.toString(Qt::ISODateWithMs));
         xTitle = "时间";
@@ -375,7 +424,9 @@ void DomainPage::loadAnalytics()
             " filter: { date_geq: \"%3\", date_lt: \"%4\" },"
             " orderBy: [date_ASC]) {"
             " dimensions { date }"
-            " sum { requests cachedRequests bytes cachedBytes pageViews threats }"
+            " sum { requests cachedRequests bytes cachedBytes pageViews threats"
+            " responseStatusMap { requests edgeResponseStatus }"
+            " countryMap { requests clientCountryName } }"
             " uniq { uniques } } } } }")
             .arg(m_currentZoneId).arg(days)
             .arg(start.toString(Qt::ISODate), end.toString(Qt::ISODate));
@@ -399,11 +450,12 @@ void DomainPage::loadAnalytics()
             ? zones.first().toObject().value("httpRequests1hGroups").toArray()
             : zones.first().toObject().value("httpRequests1dGroups").toArray();
 
-        const QStringList labels = {"唯一访问者", "请求总数", "已缓存百分比", "已提供数据总计", "已缓存数据"};
-        const QStringList units = {"访问次数", "请求次数", "%", "字节", "字节"};
+        const QStringList labels = {"唯一访问者", "请求总数", "已缓存百分比", "已提供数据总计", "已缓存数据", "威胁拦截数"};
+        const QStringList units = {"访问次数", "请求次数", "%", "字节", "字节", "次数"};
 
         QVector<qint64> times;
         QVector<double> values;
+        QMap<QString, double> statusMap, countryMap;
         for (const QJsonValue &g : groups) {
             const QJsonObject go = g.toObject();
             const QString timeStr = (range == 0)
@@ -418,6 +470,7 @@ void DomainPage::loadAnalytics()
             const double cachedRequests = sum.value("cachedRequests").toDouble();
             const double bytes = sum.value("bytes").toDouble();
             const double cachedBytes = sum.value("cachedBytes").toDouble();
+            const double threats = sum.value("threats").toDouble();
             double v = 0;
             switch (metric) {
             case 0: v = uniques; break;
@@ -425,8 +478,17 @@ void DomainPage::loadAnalytics()
             case 2: v = requests > 0 ? cachedRequests / requests * 100.0 : 0; break;
             case 3: v = bytes; break;
             case 4: v = cachedBytes; break;
+            case 5: v = threats; break;
             }
             values.append(v);
+            const QJsonArray resp = sum.value("responseStatusMap").toArray();
+            for (const QJsonValue &r : resp)
+                statusMap[QString::number(r.toObject().value("edgeResponseStatus").toInt())]
+                    += r.toObject().value("requests").toDouble();
+            const QJsonArray cnt = sum.value("countryMap").toArray();
+            for (const QJsonValue &c : cnt)
+                countryMap[c.toObject().value("clientCountryName").toString()]
+                    += c.toObject().value("requests").toDouble();
         }
         if (times.isEmpty()) {
             m_zoneChartLabel->setText("该时间范围内没有流量数据");
@@ -441,7 +503,38 @@ void DomainPage::loadAnalytics()
                                                 metric == 2 ? 100.0 : -1));
         if (old)
             old->deleteLater();
+
+        auto toTop = [](const QMap<QString, double> &m) {
+            QVector<QPair<QString, double>> v;
+            for (auto it = m.constBegin(); it != m.constEnd(); ++it)
+                v.append({it.key(), it.value()});
+            std::sort(v.begin(), v.end(), [](const QPair<QString, double> &a, const QPair<QString, double> &b) {
+                return a.second > b.second;
+            });
+            if (v.size() > 8)
+                v.resize(8);
+            return v;
+        };
+        m_statusPie = toTop(statusMap);
+        m_countryPie = toTop(countryMap);
+        buildPie();
     });
+}
+
+void DomainPage::buildPie()
+{
+    const bool countries = (m_pieCombo->currentIndex() == 1);
+    const QVector<QPair<QString, double>> &data = countries ? m_countryPie : m_statusPie;
+    QStringList names;
+    QVector<double> vals;
+    for (const auto &p : data) {
+        names << p.first;
+        vals << p.second;
+    }
+    auto *old = m_pieChartView->chart();
+    m_pieChartView->setChart(makePieChart(countries ? "请求按国家分布" : "请求按状态码分布", names, vals));
+    if (old)
+        old->deleteLater();
 }
 
 void DomainPage::onRefreshZones()
@@ -579,6 +672,7 @@ void DomainPage::onRefreshDns()
 {
     if (m_currentZoneId.isEmpty())
         return;
+    m_dnsRecords.clear();
     m_dnsTable->setRowCount(0);
     m_api->listDnsRecords(m_currentZoneId, [this](bool ok, const QJsonObject &root, const QString &err) {
         if (!ok) {
@@ -586,22 +680,145 @@ void DomainPage::onRefreshDns()
             return;
         }
         const QJsonArray recs = root.value("result").toArray();
-        m_dnsTable->setRowCount(recs.size());
-        for (int i = 0; i < recs.size(); ++i) {
-            const QJsonObject r = recs.at(i).toObject();
-            auto set = [this, i](int col, const QString &text) {
-                m_dnsTable->setItem(i, col, new QTableWidgetItem(text));
-            };
-            set(0, r.value("type").toString());
-            set(1, r.value("name").toString());
-            set(2, r.value("content").toString());
-            const int ttl = r.value("ttl").toInt();
-            set(3, ttl == 0 ? "自动" : QString::number(ttl));
-            set(4, r.value("proxied").toBool() ? "是" : "否");
-            set(5, r.value("modified_on").toString().left(19));
-            m_dnsTable->item(i, 0)->setData(Qt::UserRole, QVariant::fromValue(r));
-        }
+        m_dnsRecords.clear();
+        for (const QJsonValue &v : recs)
+            m_dnsRecords.append(v.toObject());
+        applyDnsFilter();
     });
+}
+
+void DomainPage::applyDnsFilter()
+{
+    const QString query = m_dnsSearch->text().trimmed().toLower();
+    const QString type = m_dnsTypeFilter->currentText();
+    QVector<QJsonObject> filtered;
+    for (const QJsonObject &r : m_dnsRecords) {
+        if (type != "全部" && r.value("type").toString() != type)
+            continue;
+        if (!query.isEmpty()) {
+            const QString hay = (r.value("name").toString() + " " + r.value("content").toString()).toLower();
+            if (!hay.contains(query))
+                continue;
+        }
+        filtered.append(r);
+    }
+    m_dnsTable->setRowCount(filtered.size());
+    for (int i = 0; i < filtered.size(); ++i) {
+        const QJsonObject r = filtered.at(i);
+        auto set = [this, i](int col, const QString &text) {
+            m_dnsTable->setItem(i, col, new QTableWidgetItem(text));
+        };
+        set(0, r.value("type").toString());
+        set(1, r.value("name").toString());
+        set(2, r.value("content").toString());
+        const int ttl = r.value("ttl").toInt();
+        set(3, ttl == 0 ? "自动" : QString::number(ttl));
+        set(4, r.value("proxied").toBool() ? "是" : "否");
+        set(5, r.value("modified_on").toString().left(19));
+        m_dnsTable->item(i, 0)->setData(Qt::UserRole, QVariant::fromValue(r));
+    }
+}
+
+void DomainPage::onExportDns()
+{
+    if (m_dnsRecords.isEmpty()) {
+        showError("当前没有可导出的 DNS 记录");
+        return;
+    }
+    const QString path = QFileDialog::getSaveFileName(this, "导出 DNS 记录 (BIND 格式)", "dns-records.txt");
+    if (path.isEmpty())
+        return;
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        showError("无法写入文件");
+        return;
+    }
+    QTextStream out(&f);
+    for (const QJsonObject &r : m_dnsRecords) {
+        const QString name = r.value("name").toString();
+        const int ttl = r.value("ttl").toInt();
+        const QString type = r.value("type").toString();
+        QString content = r.value("content").toString();
+        if (type == "TXT" && !content.startsWith('"'))
+            content = "\"" + content + "\"";
+        out << name << "\t" << ttl << "\tIN\t" << type << "\t" << content << "\n";
+    }
+    f.close();
+    QMessageBox::information(this, "导出完成", QString("已导出 %1 条记录").arg(m_dnsRecords.size()));
+}
+
+void DomainPage::onImportDns()
+{
+    if (m_currentZoneId.isEmpty())
+        return;
+    const QString path = QFileDialog::getOpenFileName(this, "导入 DNS 记录 (BIND 格式)");
+    if (path.isEmpty())
+        return;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        showError("无法读取文件");
+        return;
+    }
+    QTextStream in(&f);
+    QVector<QJsonObject> records;
+    while (!in.atEnd()) {
+        const QString line = in.readLine().trimmed();
+        if (line.isEmpty() || line.startsWith(';') || line.startsWith('#'))
+            continue;
+        const QStringList parts = line.split(QRegularExpression("\\s+"));
+        if (parts.size() < 4)
+            continue;
+        QString name = parts[0];
+        int idx = 1;
+        int ttl = 1;
+        if (parts[idx].toInt() > 0) {
+            ttl = parts[idx].toInt();
+            idx++;
+        }
+        if (parts.size() <= idx)
+            continue;
+        if (parts[idx] == "IN")
+            idx++;
+        if (parts.size() <= idx)
+            continue;
+        const QString type = parts[idx].toUpper();
+        idx++;
+        if (idx >= parts.size())
+            continue;
+        QString content = parts.mid(idx).join(" ");
+        content = content.replace("\"", "");
+        QJsonObject o;
+        o.insert("name", name);
+        o.insert("type", type);
+        o.insert("content", content);
+        o.insert("ttl", ttl);
+        records.append(o);
+    }
+    f.close();
+    if (records.isEmpty()) {
+        showError("没有解析到有效的记录");
+        return;
+    }
+    const auto ret = QMessageBox::question(this, "确认导入",
+                                           QString("将导入 %1 条记录，继续?").arg(records.size()),
+                                           QMessageBox::Yes | QMessageBox::No);
+    if (ret != QMessageBox::Yes)
+        return;
+    auto done = std::make_shared<QPair<int, int>>(0, 0);
+    const int total = records.size();
+    for (const QJsonObject &r : records) {
+        m_api->createDnsRecord(m_currentZoneId, r, [this, done, total](bool ok, const QJsonObject &, const QString &) {
+            if (ok)
+                done->first++;
+            else
+                done->second++;
+            if (done->first + done->second == total) {
+                QMessageBox::information(this, "导入完成",
+                                         QString("成功 %1 条，失败 %2 条").arg(done->first).arg(done->second));
+                onRefreshDns();
+            }
+        });
+    }
 }
 
 void DomainPage::onAddDns()

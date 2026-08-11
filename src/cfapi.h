@@ -86,6 +86,21 @@ public:
     void listUserActiveSessions(const QString &accountId, const QString &userId, Callback cb);
     void deleteAccessUser(const QString &accountId, const QString &userId, Callback cb);
 
+    void listWorkers(const QString &accountId, Callback cb);
+    void deleteWorker(const QString &accountId, const QString &name, Callback cb);
+    void listPagesProjects(const QString &accountId, Callback cb);
+    void deletePagesProject(const QString &accountId, const QString &name, Callback cb);
+
+    void getEmailRouting(const QString &zoneId, Callback cb);
+    void enableEmailRouting(const QString &zoneId, Callback cb);
+    void disableEmailRouting(const QString &zoneId, Callback cb);
+    void listEmailRoutingRules(const QString &zoneId, Callback cb);
+    void createEmailRoutingRule(const QString &zoneId, const QJsonObject &rule, Callback cb);
+    void deleteEmailRoutingRule(const QString &zoneId, const QString &ruleId, Callback cb);
+    void listEmailRoutingAddresses(const QString &accountId, Callback cb);
+    void createEmailRoutingAddress(const QString &accountId, const QString &email, Callback cb);
+    void deleteEmailRoutingAddress(const QString &accountId, const QString &addressId, Callback cb);
+
 private:
     void request(const QString &method, const QString &path, const QJsonObject &body, Callback cb);
     void requestBody(const QString &method, const QString &path, const QByteArray &payload,

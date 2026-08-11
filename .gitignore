@@ -3,4 +3,5 @@ cmake-build-*/
 .idea/
 *.o
 *.plist
+*.log
 .DS_Store
